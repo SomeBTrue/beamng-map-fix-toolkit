@@ -149,5 +149,54 @@ datablock TSForestItemData(tree)
         self.assertEqual(code, 1)
 
 
+    def test_terrain_legacy_gridmap_depth_and_subtree(self):
+        # GridMap TerrainMaterial relinking, sibling image extension fallback,
+        # cubemap subtree disambiguation, and RGBA .ter.depth.png -> L conversion.
+        ter = self.level / "art" / "terrain"
+        ter.mkdir(parents=True, exist_ok=True)
+        Image.new("RGB", (16, 16), (90, 120, 60)).save(ter / "Grass-01-D.png")
+        (ter / "materials.cs").write_text(
+            'new TerrainMaterial() {\n'
+            '  internalName = "Grass";\n'
+            '  diffuseMap = "levels/GridMap/art/terrain/Grass-01-D";\n'
+            '};\n',
+            encoding="utf-8",
+        )
+        # Sibling extension fallback (.png ref -> .dds local file)
+        bld = self.level / "art" / "buildings"
+        bld.mkdir(parents=True, exist_ok=True)
+        (bld / "detail_grunge.dds").write_bytes(b"DDS " + b"\x00" * 124)
+        (bld / "materials.cs").write_text(
+            'singleton Material(bld_wall) {\n'
+            '  detailMap[0] = "levels/sample/art/buildings/detail_grunge.png";\n'
+            '};\n',
+            encoding="utf-8",
+        )
+        # Subtree disambiguation for duplicated subdir in cubemap path
+        for sub in ("cube_a", "cube_b"):
+            d = self.level / "art" / sub / "cubemap"
+            d.mkdir(parents=True, exist_ok=True)
+            Image.new("RGB", (16, 16), (10 if sub == "cube_a" else 200, 20, 30)).save(d / "skybox_2.png")
+        (self.level / "art" / "cube_a" / "materials.cs").write_text(
+            'singleton CubemapData(cube_a) {\n'
+            '  cubeFace[1] = "levels/sample/art/cube_a/cubemap/cubemap/skybox_2";\n'
+            '};\n',
+            encoding="utf-8",
+        )
+        # RGBA terrain depth image
+        depth_path = self.level / "sample.ter.depth.png"
+        Image.new("RGBA", (16, 16), (200, 200, 200, 255)).save(depth_path)
+
+        work = self.base / "work_terrain"
+        self.run_cli("textures", self.src, "--level", "sample", "-o", work)
+        ter_cs = (work / "levels/sample/art/terrain/materials.cs").read_text(encoding="utf-8")
+        self.assertIn("levels/sample/art/terrain/Grass-01-D.png", ter_cs)
+        bld_cs = (work / "levels/sample/art/buildings/materials.cs").read_text(encoding="utf-8")
+        self.assertIn("levels/sample/art/buildings/detail_grunge.dds", bld_cs)
+        cube_cs = (work / "levels/sample/art/cube_a/materials.cs").read_text(encoding="utf-8")
+        self.assertIn("levels/sample/art/cube_a/cubemap/skybox_2.png", cube_cs)
+        with Image.open(work / "levels/sample/sample.ter.depth.png") as depth_im:
+            self.assertEqual(depth_im.mode, "L")
+
 if __name__ == "__main__":
     unittest.main()

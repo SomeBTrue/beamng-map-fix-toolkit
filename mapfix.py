@@ -23,7 +23,7 @@ import numpy as np
 from PIL import Image
 
 STATE = ".mapfix-state.json"
-LEGACY_LEVELS = ("Industrial", "small_island", "east_coast_usa")
+LEGACY_LEVELS = ("Industrial", "small_island", "east_coast_usa", "GridMap", "Utah", "west_coast_usa")
 IMAGE_EXTS = (".dds", ".png", ".jpg", ".jpeg", ".tga", ".bmp", ".tif", ".tiff")
 MESH_EXTS = (".dae", ".cdae", ".dts", ".gltf", ".glb")
 KINDS = ("foliage_tree", "foliage_ground", "cutout", "blend", "opaque", "skip")
@@ -462,11 +462,14 @@ class MapData:
             return None
         low = path.lower()
         exts = ("",) + (IMAGE_EXTS if kind == "texture" else MESH_EXTS)
-        # Only infer extensions when the reference has no known extension.
-        if posixpath.splitext(low)[1] in IMAGE_EXTS + MESH_EXTS:
-            exts = ("",)
-        for e in exts:
-            k = low + e
+        stem, ext = posixpath.splitext(low)
+        if ext in IMAGE_EXTS:
+            candidates = [low] + [stem + e for e in IMAGE_EXTS if e != ext]
+        elif ext in MESH_EXTS:
+            candidates = [low]
+        else:
+            candidates = [low + e for e in exts]
+        for k in candidates:
             if follow_alias and k in self.state["aliases"]:
                 target = self.state["aliases"][k]
                 if target.lower() in self.files:
@@ -514,6 +517,10 @@ class MapData:
         same = [m for m in matches if posixpath.dirname(m).lower() == d.lower()]
         if len(same) == 1:
             return same[0]
+        if d:
+            sub = [m for m in matches if m.lower().startswith(d.lower() + "/")]
+            if len(sub) == 1:
+                return sub[0]
         parts = value.replace("\\", "/").lower().strip("/").split("/")
 
         def score(m):
@@ -949,12 +956,29 @@ class MapData:
             spans = sorted({(b.start, b.end) for b in blocks})
             self.write(f, apply_edits(text, [(s, e, "") for s, e in spans]))
 
+    def fix_terrain_depth(self):
+        for rel in self.level_files():
+            if not rel.lower().endswith(".ter.depth.png"):
+                continue
+            path = self.root / rel
+            try:
+                with Image.open(path) as src_im:
+                    if src_im.mode == "L":
+                        continue
+                    old_mode = src_im.mode
+                    gray = src_im.convert("L")
+                gray.save(path, format="PNG", compress_level=6)
+                self.log("fix_terrain_depth", file=rel, old_mode=old_mode, new_mode="L")
+            except Exception as e:
+                self.warn(f"{rel}: cannot convert terrain depth image to 8-bit grayscale: {e}")
+
     def fix_textures(self):
         converted = self.convert_dds()
         self.relink()
         all_converted = [k for k in self.state["aliases"]]
         self.relink_model_images(all_converted)
         self.finish_dds(converted)
+        self.fix_terrain_depth()
         self.clean_forest()
         self.save_state()
 
