@@ -1,0 +1,32 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+
+# Local maps, textures, models and generated output
+*.zip
+*.zip.part*
+*.part[0-9]*
+work/
+output/
+*.report.json
+.mapfix-state.json
+*.dds
+*.png
+*.jpg
+*.jpeg
+*.tga
+*.dae
+*.cdae
+*.dts
+*.ter
+*.log
+
+# Editors and operating systems
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
